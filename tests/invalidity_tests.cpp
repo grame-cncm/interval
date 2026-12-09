@@ -6,6 +6,7 @@
 #include <random>
 #include <sstream>
 #include <string>
+#include <utility>
 
 #include "interval/affine_ops.hh"
 #include "interval/check.hh"
@@ -561,6 +562,56 @@ void minMaxNumberTests(int precision)
           dflt.mayBeInvalid() && dflt.has(-1) && adflt.mayBeInvalid() && adflt.has(-1));
 }
 
+// A comparison gives the integer 0 or 1 whatever its operands : a real operand that may be NaN
+// makes it false (true for !=). That value joins the enclosure and no alert reaches the result ;
+// the alert of an integer operand (an undefined integer computation) still does.
+void comparisonNaNTests(int precision)
+{
+    programPrecision() = precision;
+    const interval_algebra a;
+    const affine_algebra affine(32);
+    const std::string p = precision == 1 ? "float comparison: " : "double comparison: ";
+    const interval maybeNaN(-1, 4, -24, true), positive(3, 5, -24, true), zero = a.FloatNum(0);
+    using Pair = std::pair<Binary, ABinary>;
+    const Pair falseOnNaN[] = {{&interval_algebra::Eq, &affine_algebra::Eq},
+        {&interval_algebra::Gt, &affine_algebra::Gt}, {&interval_algebra::Ge, &affine_algebra::Ge},
+        {&interval_algebra::Lt, &affine_algebra::Lt}, {&interval_algebra::Le, &affine_algebra::Le}};
+    bool ordinary = true, temporal = true;
+    for (const Pair& op : falseOnNaN) {
+        for (int position = 0; position < 2; ++position) {
+            const interval& l = position == 0 ? maybeNaN : zero;
+            const interval& r = position == 0 ? zero : maybeNaN;
+            const interval z = (a.*op.first)(l, r);
+            const interval t = toItv((affine.*op.second)(fromItv(l), fromItv(r)), 32);
+            ordinary = ordinary && z.isValid() && z.has(0) && z.lo() >= 0 && z.hi() <= 1;
+            temporal = temporal && t.isValid() && t.has(0) && t.lo() >= 0 && t.hi() <= 1;
+        }
+    }
+    check(p + "a possible NaN operand gives a valid 0 or 1, false on NaN", true, ordinary);
+    check(p + "a possible NaN operand gives a valid 0 or 1, false on NaN (affine)", true, temporal);
+    const interval ne = a.Ne(maybeNaN, zero);
+    const interval ane = toItv(affine.Ne(fromItv(maybeNaN), fromItv(zero)), 32);
+    check(p + "!= with a possible NaN operand is valid and holds 1", true,
+          ne.isValid() && ne.has(1) && ane.isValid() && ane.has(1));
+    // numerically always true, but a NaN makes it false : both values must be enclosed
+    const interval gt = a.Gt(positive, zero);
+    const interval agt = toItv(affine.Gt(fromItv(positive), fromItv(zero)), 32);
+    check(p + "an always-true comparison of a possible NaN also holds 0", true,
+          gt.isValid() && gt.has(0) && gt.has(1) && agt.isValid() && agt.has(0) && agt.has(1));
+    const interval eqFalse = a.Eq(positive, a.FloatNum(-2));
+    check(p + "an always-false comparison of a possible NaN stays 0", true,
+          eqFalse.isValid() && eqFalse.lo() == 0 && eqFalse.hi() == 0);
+    const interval onlyNaN = a.FloatNum(NAN);
+    const interval lt = a.Lt(onlyNaN, a.FloatNum(1)), neOnly = a.Ne(onlyNaN, a.FloatNum(1));
+    check(p + "a NaN operand makes < exactly 0 and != exactly 1", true,
+          lt.isValid() && lt.lo() == 0 && lt.hi() == 0 && neOnly.isValid() && neOnly.lo() == 1 && neOnly.hi() == 1);
+    const interval badInt = a.IntNum(1).withInvalid();
+    check(p + "an integer operand keeps its alert", true,
+          a.Gt(badInt, a.IntNum(0)).mayBeInvalid() && a.Ne(a.IntNum(0), badInt).mayBeInvalid() &&
+          affine.Gt(fromItv(badInt), affine.IntNum(0)).mayBeInvalid &&
+          affine.Ne(affine.IntNum(0), fromItv(badInt)).mayBeInvalid);
+}
+
 // Independent runtime witnesses use libm solely to observe NaN creation; the
 // test does not assume that libm gives correctly rounded finite results.
 void nanWitnessTests(int precision)
@@ -736,6 +787,7 @@ int main()
         integrationCompositionTests(precision);
         minMaxNumberTests(precision);
         nanWitnessTests(precision);
+        comparisonNaNTests(precision);
 #ifdef INTERVAL_INVALIDITY_MPFR_ORACLE
         mpfrDomainTests(precision);
 #endif
