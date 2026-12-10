@@ -772,7 +772,12 @@ void inputRangeTests()
     const interval fin = toItv(F.Input(F.IntNum(0)), 1024);
     check("input: nor over the horizon", true, fin.lo() == -HUGE_VAL && fin.hi() == HUGE_VAL);
     const interval sf = A.SoundFileBuffer(interval(0), interval(0), interval(0), interval(0));
-    check("input: a sound file keeps [-1, 1]", true, sf.lo() == -1 && sf.hi() == 1);
+    check("input: a sound file sample is not bounded", true,
+          sf.lo() == -HUGE_VAL && sf.hi() == HUGE_VAL && !sf.isBounded());
+    check("input: a sound file sample may be invalid", true, sf.mayBeInvalid());
+    const interval fsf = toItv(F.SoundFileBuffer(F.IntNum(0), F.IntNum(0), F.IntNum(0), F.IntNum(0)), 1024);
+    check("input: nor a sound file sample over the horizon", true,
+          fsf.lo() == -HUGE_VAL && fsf.hi() == HUGE_VAL && fsf.mayBeInvalid());
 }
 
 int main()
